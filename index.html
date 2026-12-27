@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SKYLINE FLICK — 90-Second Booth Aim Relay</title>
+  <style>
+    :root {
+      --navy: rgba(9, 20, 40, 0.82);
+      --navy-strong: rgba(8, 17, 34, 0.92);
+      --azure: #38bdf8;
+      --cyan: #00e5ff;
+      --gold: #ffd166;
+      --mint: #60f7c8;
+      --white: #f8fcff;
+      --dim: #b6d4f2;
+      --border: rgba(56, 189, 248, 0.42);
+      --shadow: 0 12px 32px rgba(5, 14, 30, 0.48);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0b162a;
+      font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      color: var(--white);
+    }
+
+    #arena-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      cursor: none;
+    }
+
+    .glass {
+      background: var(--navy);
+      border: 1.5px solid var(--border);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(10px);
+    }
+
+    /* === PLAY HUD (COMPACT <= 15% AREA, ZERO OBSTRUCTION) === */
+    #play-hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 12;
+    }
+    #play-hud.hidden { display: none; }
+
+    #hud-left {
+      position: absolute;
+      top: 16px;
+      left: 18px;
+      padding: 10px 18px;
+      min-width: 195px;
+      border-left: 4px solid var(--cyan);
+    }
+    .hud-lbl { font-size: 11px; font-weight: 900; letter-spacing: 1.4px; color: var(--dim); text-transform: uppercase; }
+    #hud-score { font-size: 30px; font-weight: 900; line-height: 1.1; color: var(--white); }
+    #hud-combo { font-size: 14px; font-weight: 900; color: var(--cyan); margin-top: 2px; }
+
+    #hud-center {
+      position: absolute;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 8px 26px;
+      text-align: center;
+      border-color: rgba(0, 229, 255, 0.58);
+    }
+    #hud-timer { font-size: 32px; font-weight: 900; letter-spacing: 1.5px; color: var(--white); line-height: 1.05; }
+    #hud-phase { font-size: 12px; font-weight: 900; letter-spacing: 2px; color: var(--gold); margin-top: 2px; }
+
+    #hud-right {
+      position: absolute;
+      top: 16px;
+      right: 18px;
+      padding: 10px 16px;
+      display: flex;
+      gap: 18px;
+    }
+    .metric-col { text-align: right; }
+    .metric-val { font-size: 21px; font-weight: 900; color: var(--white); line-height: 1.15; }
+
+    #hud-bottom {
+      position: absolute;
+      bottom: 14px;
+      right: 18px;
+      display: flex;
+      gap: 8px;
+      pointer-events: auto;
+    }
+    .hud-chip {
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--dim);
+      cursor: pointer;
+    }
+
+    /* === CUSTOM ESPORTS CROSSHAIR === */
+    #crosshair {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 32px;
+      height: 32px;
+      margin-left: -16px;
+      margin-top: -16px;
+      pointer-events: none;
+      z-index: 20;
+      transition: width 0.06s, height 0.06s;
+    }
+    #crosshair.hidden { display: none; }
+    #crosshair::before, #crosshair::after {
+      content: "";
+      position: absolute;
+      background: #ffffff;
+      box-shadow: 0 0 8px var(--cyan);
+    }
+    #crosshair[data-style="cross"]::before { left: 15px; top: 3px; width: 2px; height: 26px; }
+    #crosshair[data-style="cross"]::after { top: 15px; left: 3px; height: 2px; width: 26px; }
+    #crosshair[data-style="dot"]::before { left: 12px; top: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); }
+    #crosshair[data-style="dot"]::after { display: none; }
+    #crosshair[data-style="ring"]::before { inset: 4px; background: transparent; border: 2.5px solid var(--cyan); border-radius: 50%; }
+    #crosshair[data-style="ring"]::after { left: 14px; top: 14px; width: 4px; height: 4px; border-radius: 50%; }
+    #crosshair[data-style="dynamic"]::before { inset: 3px; background: transparent; border: 2px solid var(--gold); border-radius: 50%; }
+    #crosshair[data-style="dynamic"]::after { left: 13px; top: 13px; width: 6px; height: 6px; border-radius: 50%; background: var(--white); }
+    #crosshair.kick { transform: scale(1.35); }
+
+    /* === FLOATING HIT POPUPS (CRISP DARK OUTLINE FOR HIGH CONTRAST) === */
+    #popup-layer { position: fixed; inset: 0; pointer-events: none; z-index: 15; }
+    .hit-popup {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      font-size: 28px;
+      font-weight: 900;
+      letter-spacing: 0.6px;
+      -webkit-text-stroke: 2px #071428;
+      paint-order: stroke fill;
+      text-shadow: 0 3px 12px rgba(4, 12, 26, 0.95), 0 0 18px rgba(0, 229, 255, 0.45);
+      animation: popUp 0.6s ease-out forwards;
+      white-space: nowrap;
+    }
+    .hit-popup.static { animation: none; }
+    @keyframes popUp {
+      0% { opacity: 1; transform: translate(-50%, -50%) scale(0.9); }
+      100% { opacity: 0; transform: translate(-50%, -120%) scale(1.15); }
+    }
+
+    /* === OVERLAYS === */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      cursor: default;
+    }
+    .overlay.visible { display: flex; }
+
+    /* 1. ATTRACT SCREEN */
+    #attract-overlay {
+      background: linear-gradient(180deg, rgba(8, 22, 46, 0.34) 0%, rgba(8, 22, 46, 0.14) 50%, rgba(8, 22, 46, 0.72) 100%);
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 42px 28px 28px;
+    }
+    .attract-head { text-align: center; text-shadow: 0 8px 28px rgba(4, 14, 34, 0.65); }
+    .kicker-pill {
+      display: inline-block;
+      padding: 6px 18px;
+      border-radius: 99px;
+      background: rgba(9, 22, 44, 0.82);
+      border: 1.5px solid var(--cyan);
+      color: var(--cyan);
+      font-size: 13px;
+      font-weight: 900;
+      letter-spacing: 2.2px;
+      margin-bottom: 12px;
+    }
+    .hero-title {
+      font-size: clamp(54px, 8vw, 94px);
+      font-weight: 900;
+      letter-spacing: 6px;
+      line-height: 0.98;
+      color: #ffffff;
+    }
+    .hero-sub {
+      font-size: clamp(17px, 2.2vw, 23px);
+      font-weight: 700;
+      color: #dff4ff;
+      margin-top: 10px;
+    }
+
+    .attract-bottom {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      width: min(760px, 92vw);
+    }
+    .btn-cta {
+      cursor: pointer;
+      border: 2px solid #ffffff;
+      border-radius: 14px;
+      padding: 16px 52px;
+      font-size: 24px;
+      font-weight: 900;
+      letter-spacing: 2px;
+      color: #07162b;
+      background: linear-gradient(180deg, #7beaff, #18c2f8);
+      box-shadow: 0 10px 30px rgba(0, 229, 255, 0.45);
+      transition: transform 0.12s ease;
+    }
+    .btn-cta:hover { transform: translateY(-2px); }
+
+    .attract-strip {
+      width: 100%;
+      padding: 12px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+    }
+    #attract-leaders { display: flex; gap: 14px; flex-wrap: wrap; }
+    .mini-row { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 800; }
+    .mini-rank { color: var(--gold); }
+    .mini-score { color: var(--cyan); }
+    .mini-grade { padding: 1px 6px; border-radius: 5px; font-size: 12px; font-weight: 900; }
+
+    /* 2. RESULT POSTER RATING CARD */
+    #result-overlay { background: rgba(7, 16, 32, 0.56); padding: 20px; }
+    #result-card {
+      width: min(820px, 94vw);
+      padding: 24px 28px;
+      background: var(--navy-strong);
+      border: 2px solid var(--cyan);
+    }
+    .res-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+      padding-bottom: 14px;
+      margin-bottom: 18px;
+    }
+    .res-left-head { display: flex; align-items: center; gap: 18px; }
+    .grade-badge {
+      width: 78px;
+      height: 78px;
+      border-radius: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 46px;
+      font-weight: 900;
+      color: #09162b;
+    }
+    .grade-S { background: linear-gradient(135deg, #fff1a8, #ffb703); box-shadow: 0 0 24px rgba(255, 209, 102, 0.55); }
+    .grade-A { background: linear-gradient(135deg, #8ef7ff, #00c4ff); }
+    .grade-B { background: linear-gradient(135deg, #9cf6c7, #34d399); }
+    .grade-C { background: linear-gradient(135deg, #d8e4f0, #94a3b8); }
+
+    .res-body {
+      display: grid;
+      grid-template-columns: 310px 1fr;
+      gap: 24px;
+      align-items: center;
+    }
+    .skill-bars { width: 100%; display: flex; flex-direction: column; gap: 15px; }
+    .skill-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+    .skill-lbl { font-size: 14px; font-weight: 900; letter-spacing: 1px; color: #e2f3ff; }
+    .skill-val { font-size: 24px; font-weight: 900; line-height: 1; }
+    .skill-val span { font-size: 13px; color: var(--dim); font-weight: 800; margin-left: 2px; }
+    .skill-track {
+      width: 100%;
+      height: 14px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.32);
+      overflow: hidden;
+    }
+    .skill-fill { height: 100%; border-radius: 99px; }
+    .res-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .stat-box {
+      padding: 11px 14px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+    }
+    .stat-k { font-size: 11.5px; font-weight: 800; color: var(--dim); text-transform: uppercase; letter-spacing: 1px; }
+    .stat-v { font-size: 24px; font-weight: 900; color: var(--white); margin-top: 2px; }
+
+    .submit-row { display: flex; gap: 10px; margin-bottom: 8px; }
+    #res-name {
+      flex: 1;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: rgba(255, 255, 255, 0.09);
+      color: #ffffff;
+      font-size: 16px;
+      font-weight: 800;
+      text-transform: uppercase;
+      outline: none;
+    }
+    #res-submit-status { font-size: 13px; font-weight: 700; color: var(--mint); min-height: 18px; }
+
+    .res-actions {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .btn-sm {
+      cursor: pointer;
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 18px;
+      font-size: 14.5px;
+      font-weight: 900;
+      color: var(--white);
+      background: rgba(56, 189, 248, 0.16);
+      white-space: nowrap;
+    }
+    .btn-sm.primary {
+      background: linear-gradient(180deg, #7beaff, #18c2f8);
+      color: #07162b;
+      border-color: #ffffff;
+    }
+
+    /* 3. BIG-SCREEN LEADERBOARD (?board=1) */
+    #board-overlay { background: rgba(7, 16, 32, 0.52); padding: 24px; }
+    #board-panel {
+      width: min(980px, 94vw);
+      padding: 24px 30px;
+      background: var(--navy-strong);
+      border: 2px solid var(--cyan);
+    }
+    .board-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1.5px solid rgba(56, 189, 248, 0.35);
+    }
+    #board-meta { font-size: 13px; font-weight: 800; color: var(--cyan); letter-spacing: 0.8px; white-space: nowrap; }
+    #board-list { display: flex; flex-direction: column; gap: 8px; }
+    .board-row {
+      display: grid;
+      grid-template-columns: 74px 1fr 72px 150px 115px 95px;
+      align-items: center;
+      padding: 11px 16px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.06);
+      font-size: 19px;
+      font-weight: 800;
+    }
+    .board-row.top-one {
+      background: linear-gradient(90deg, rgba(255, 209, 102, 0.22), rgba(0, 229, 255, 0.14));
+      border: 1.5px solid var(--gold);
+    }
+    .b-rank { color: var(--gold); font-weight: 900; }
+    .b-score { color: var(--cyan); text-align: right; font-weight: 900; }
+    .b-meta { color: var(--dim); text-align: right; font-size: 16px; }
+    .b-grade { text-align: center; padding: 3px 0; border-radius: 6px; font-size: 15px; font-weight: 900; color: #09162b; }
+
+    .readonly-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+      padding: 6px 14px;
+      border-radius: 99px;
+      background: rgba(15, 37, 68, 0.72);
+      border: 1px solid rgba(96, 247, 200, 0.45);
+      color: var(--mint);
+      font-size: 12.5px;
+      font-weight: 800;
+      letter-spacing: 1px;
+    }
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--mint);
+      box-shadow: 0 0 8px var(--mint);
+    }
+
+    /* 4. BOOTH OPS PANEL (?ops=1 / ?shot=ops) */
+    #ops-overlay { background: rgba(7, 16, 32, 0.62); padding: 28px; }
+    #ops-panel {
+      width: min(960px, 94vw);
+      padding: 32px 36px;
+      background: var(--navy-strong);
+      border: 2px solid var(--gold);
+    }
+    .ops-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin: 24px 0; }
+    #ops-panel .stat-box { padding: 16px 14px; text-align: center; }
+    #ops-panel .stat-v { font-size: 30px; margin-top: 4px; }
+    .ops-actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-top: 18px; padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, 0.14); }
+    .btn-danger-link {
+      cursor: pointer;
+      background: transparent;
+      border: 1px solid rgba(255, 107, 107, 0.4);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 800;
+      color: #ff9b9b;
+    }
+    .btn-danger-link.armed {
+      background: rgba(239, 68, 68, 0.28);
+      border-color: #ff6b6b;
+      color: #ffffff;
+    }
+    #ops-msg { margin-top: 14px; font-size: 14px; font-weight: 700; color: var(--mint); min-height: 20px; }
+  </style>
+</head>
+<body>
+  <canvas id="arena-canvas"></canvas>
+  <div id="popup-layer"></div>
+  <div id="crosshair" data-style="cross" class="hidden"></div>
+
+  <!-- PLAY HUD -->
+  <div id="play-hud" class="hidden">
+    <div id="hud-left" class="glass">
+      <div class="hud-lbl">SCORE</div>
+      <div id="hud-score">0</div>
+      <div id="hud-combo">0 HIT · x1</div>
+    </div>
+
+    <div id="hud-center" class="glass">
+      <div id="hud-timer">01:30.0</div>
+      <div id="hud-phase">WARMUP</div>
+    </div>
+
+    <div id="hud-right" class="glass">
+      <div class="metric-col">
+        <div class="hud-lbl">PRECISION</div>
+        <div class="metric-val" id="hud-acc">100%</div>
+      </div>
+      <div class="metric-col">
+        <div class="hud-lbl">REACTION</div>
+        <div class="metric-val" id="hud-react">-- ms</div>
+      </div>
+    </div>
+
+    <div id="hud-bottom">
+      <button id="btn-crosshair" class="glass hud-chip">Crosshair: CROSS [C]</button>
+      <div class="glass hud-chip">[ESC] Attract · [M] Audio</div>
+    </div>
+  </div>
+
+  <!-- 1. ATTRACT DEMO SCREEN -->
+  <div id="attract-overlay" class="overlay">
+    <div class="attract-head">
+      <div class="kicker-pill">90-SECOND ESPORTS BOOTH AIM RELAY</div>
+      <div class="hero-title">SKYLINE FLICK</div>
+      <div class="hero-sub">Click Glowing Energy Cores · Build x5 Combo · Claim Your Booth Rank</div>
+    </div>
+    <div class="attract-bottom">
+      <button id="btn-attract-play" class="btn-cta">CLICK TO PLAY</button>
+      <div class="attract-strip glass">
+        <div style="font-size:13px;font-weight:900;color:#ffd166;letter-spacing:1px;">TOP BOOTH RUNS</div>
+        <div id="attract-leaders"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. RESULT ESPORTS RATING CARD -->
+  <div id="result-overlay" class="overlay">
+    <div id="result-card" class="glass">
+      <div class="res-header">
+        <div class="res-left-head">
+          <div id="res-grade" class="grade-badge grade-S">S</div>
+          <div>
+            <div class="hud-lbl" style="color:#00e5ff">SKYLINE FLICK · OFFICIAL BOOTH RATING CARD</div>
+            <div id="res-title" style="font-size:30px;font-weight:900;line-height:1.1">PRO FLICK ACE</div>
+          </div>
+        </div>
+        <div style="text-align:right">
+          <div class="hud-lbl">FINAL SCORE</div>
+          <div id="res-score" style="font-size:36px;font-weight:900;color:#ffd166">19,450</div>
+        </div>
+      </div>
+
+      <div class="res-body">
+        <div id="res-radar" style="display:flex;justify-content:center"></div>
+        <div>
+          <div class="res-grid">
+            <div class="stat-box"><div class="stat-k">AVG REACTION</div><div class="stat-v" id="res-react">326 ms</div></div>
+            <div class="stat-box"><div class="stat-k">PRECISION</div><div class="stat-v" id="res-acc">94%</div></div>
+            <div class="stat-box"><div class="stat-k">MAX COMBO</div><div class="stat-v" id="res-combo">x29</div></div>
+            <div class="stat-box"><div class="stat-k">RELAY TIME</div><div class="stat-v">90.0 s</div></div>
+          </div>
+          <div class="submit-row">
+            <input id="res-name" type="text" maxlength="12" placeholder="ENTER CALLSIGN" />
+            <button id="btn-submit-score" class="btn-sm primary">POST TO BOARD</button>
+          </div>
+          <div id="res-submit-status"></div>
+        </div>
+      </div>
+
+      <div class="res-actions">
+        <div style="display:flex;gap:10px">
+          <button id="btn-play-again" class="btn-sm primary">PLAY AGAIN [SPACE]</button>
+          <button id="btn-open-board" class="btn-sm">VIEW LEADERBOARD</button>
+        </div>
+        <button id="btn-back-attract" class="btn-sm">ATTRACT [ESC]</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. SECOND-SCREEN BIG LEADERBOARD (?board=1) -->
+  <div id="board-overlay" class="overlay">
+    <div id="board-panel" class="glass">
+      <div class="board-head">
+        <div>
+          <div class="kicker-pill" style="margin-bottom:6px">SKYLINE FLICK · SECOND-SCREEN DISPLAY</div>
+          <div style="font-size:38px;font-weight:900;letter-spacing:2px;line-height:1">LIVE BOOTH LEADERBOARD</div>
+        </div>
+        <div style="text-align:right">
+          <div id="board-meta">LIVE OFFLINE BOOTH SYNC</div>
+          <div class="readonly-pill"><span class="live-dot"></span>READ-ONLY TV DISPLAY · AUTO-SYNCING</div>
+        </div>
+      </div>
+      <div id="board-list"></div>
+    </div>
+  </div>
+
+  <!-- 4. BOOTH OPS PANEL (?ops=1) -->
+  <div id="ops-overlay" class="overlay">
+    <div id="ops-panel" class="glass">
+      <div class="kicker-pill" style="border-color:#ffd166;color:#ffd166">BOOTH OPERATOR DASHBOARD (?ops=1)</div>
+      <div style="font-size:30px;font-weight:900;margin-top:4px">SKYLINE FLICK · EVENT TELEMETRY</div>
+      <div class="ops-grid">
+        <div class="stat-box"><div class="stat-k">TODAY RUNS</div><div class="stat-v" id="ops-runs">0</div></div>
+        <div class="stat-box"><div class="stat-k">HIGH SCORE</div><div class="stat-v" id="ops-high">0</div></div>
+        <div class="stat-box"><div class="stat-k">AVG SCORE</div><div class="stat-v" id="ops-avg">0</div></div>
+        <div class="stat-box"><div class="stat-k">AVG REACT</div><div class="stat-v" id="ops-react">0 ms</div></div>
+        <div class="stat-box"><div class="stat-k">AVG ACC</div><div class="stat-v" id="ops-acc">0%</div></div>
+      </div>
+      <div class="ops-actions">
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button id="btn-ops-play" class="btn-sm primary">OPEN PLAY STATION</button>
+          <button id="btn-ops-board" class="btn-sm">OPEN SECOND-SCREEN BOARD</button>
+          <button id="btn-ops-seed" class="btn-sm">RESTORE DEMO SCORES</button>
+        </div>
+        <button id="btn-ops-reset" class="btn-danger-link">Reset Session Data...</button>
+      </div>
+      <div id="ops-msg">Offline localStorage mode active — zero Wi-Fi required.</div>
+    </div>
+  </div>
+
+  <script src="./vendor/three.min.js"></script>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
